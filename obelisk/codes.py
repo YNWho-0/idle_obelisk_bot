@@ -12,7 +12,8 @@ day. If the page loads but no codes can be read from it (the wiki changed its
 layout), one alert says so instead of staying silent forever.
 
 Each new code gets its own alert whose text is just the code: tapping it in the
-iPhone ntfy app copies it. With "ios_shortcut=<name>" in notify.conf, tapping
+iPhone ntfy app copies it, and long-pressing it shows an "Open game" button
+(the game's idleobeliskminer:// link). With "ios_shortcut=<name>" in notify.conf, tapping
 runs that iOS Shortcut with the code as input instead (made by the user once:
 "Copy to Clipboard" of the Shortcut Input, then "Open App" Idle Obelisk Miner),
 so one tap copies the code and opens the game.
@@ -34,6 +35,8 @@ log = logging.getLogger("obelisk.codes")
 API = "https://shminer.miraheze.org/w/api.php"
 PAGE = "Codes"
 PAGE_URL = "https://shminer.miraheze.org/wiki/Codes"
+GAME_URL = "idleobeliskminer://"                # the game's iOS URL scheme
+OPEN_GAME = f"view, Open game, {GAME_URL}"     # ntfy button (long-press the alert)
 USER_AGENT = "idle-obelisk-bot-codes-check/1.0 (daily, one request)"
 STATE_KEY = "wiki_codes_known"
 
@@ -135,7 +138,7 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
     shortcut = notify.conf_value("ios_shortcut")
     sent = [code for code, info in new.items()          # one alert per code: tap copies it
             if alert("codes:" + code, title(info), code, tags="gift", state=state,
-                     force=True, click=tap_link(code, shortcut))]
+                     force=True, click=tap_link(code, shortcut), actions=OPEN_GAME)]
     if sent:
         state.set(STATE_KEY, sorted(set(known) | set(sent)))  # removed codes stay known
     return list(new)

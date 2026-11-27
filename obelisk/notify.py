@@ -55,7 +55,7 @@ def _ascii(text: str) -> str:
 
 
 def _post(title: str, message: str, priority: str, tags: str, image=None,
-          click: str | None = None) -> None:
+          click: str | None = None, actions: str | None = None) -> None:
     t = topic()
     if not t:
         log.info("no notify.conf topic; alert not sent: %s", title)
@@ -63,6 +63,8 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
     headers = {"Title": _ascii(title), "Priority": priority, "Tags": tags}
     if url := (dashboard_url() if click is None else click):     # "" = no link
         headers["Click"] = url
+    if actions:                                 # ntfy buttons: "view, Open game, app://"
+        headers["Actions"] = _ascii(actions)
     data = message.encode("utf-8")
     if image is not None and Path(image).exists():
         import cv2                                  # attach a small JPEG of the screenshot
@@ -84,10 +86,11 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
 
 def alert(key: str, title: str, message: str, priority: str = "default",
           tags: str = "robot", state=None, force: bool = False, sender=_post,
-          image=None, click: str | None = None) -> bool:
+          image=None, click: str | None = None, actions: str | None = None) -> bool:
     """Send unless the same key was sent within REPEAT_AFTER. Returns True if sent.
     `click`: link opened when the alert is tapped (default: the dashboard; "" = none,
-    so the iPhone ntfy app copies the message text when the alert is tapped)."""
+    so the iPhone ntfy app copies the message text when the alert is tapped).
+    `actions`: ntfy action buttons (shown on iPhone when the alert is long-pressed)."""
     if state is None:
         from .jobs import State
         state = State()
@@ -97,6 +100,8 @@ def alert(key: str, title: str, message: str, priority: str = "default",
         return False
     try:
         kw = {"click": click} if click is not None else {}
+        if actions:
+            kw["actions"] = actions
         if image is not None:
             sender(title, message, priority, tags, image, **kw)
         else:

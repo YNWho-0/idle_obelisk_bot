@@ -283,8 +283,9 @@ dashboard service records that history once a minute to `logs/usage.csv`
 **New codes:** `obelisk-codes.timer` checks the fan wiki's
 [Codes page](https://shminer.miraheze.org/wiki/Codes) once a day (around 18:00)
 and sends one phone alert per new code: the title is the reward, the text is
-just the code. On iPhone, tapping the alert in ntfy copies the code. To also
-open the game with that tap, make an iOS Shortcut once (Shortcuts app > + :
+just the code. On iPhone, tapping the alert in ntfy copies the code, and
+long-pressing it shows an **Open game** button (`idleobeliskminer://`). To copy
+and open the game with a single tap, make an iOS Shortcut once (Shortcuts app > + :
 "Copy to Clipboard" with Shortcut Input, then "Open App" > Idle Obelisk Miner;
 name it e.g. "Obelisk Code") and add `ios_shortcut=Obelisk Code` to
 `notify.conf`. Redeeming stays manual (Menu > Options > Enter Code).
