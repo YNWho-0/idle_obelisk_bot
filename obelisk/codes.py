@@ -11,8 +11,9 @@ counts as seen once its alert went out, so a failed alert is retried the next
 day. If the page loads but no codes can be read from it (the wiki changed its
 layout), one alert says so instead of staying silent forever.
 
-Each new code gets its own alert whose text is just the code: tapping it in the
-iPhone ntfy app copies it, and long-pressing it shows an "Open game" button
+Each new code gets its own alert whose text is just the code: on iPhone, tapping
+the alert opens ntfy and tapping the message there copies the code; long-pressing
+the alert shows an "Open game" button
 (the game's idleobeliskminer:// link). With "ios_shortcut=<name>" in notify.conf, tapping
 runs that iOS Shortcut with the code as input instead (made by the user once:
 "Copy to Clipboard" of the Shortcut Input, then "Open App" Idle Obelisk Miner),
