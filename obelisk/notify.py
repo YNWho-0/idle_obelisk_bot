@@ -50,7 +50,7 @@ def _ascii(text: str) -> str:
 
 
 def _post(title: str, message: str, priority: str, tags: str, image=None,
-          click: str | None = None) -> None:
+          click: str | None = None, actions: str | None = None) -> None:
     t = topic()
     if not t:
         log.info("no notify.conf topic; alert not sent: %s", title)
@@ -58,6 +58,8 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
     headers = {"Title": _ascii(title), "Priority": priority, "Tags": tags}
     if url := click or dashboard_url():
         headers["Click"] = url
+    if actions:                                 # ntfy action buttons, e.g. "copy, Copy code, ABC"
+        headers["Actions"] = _ascii(actions)
     data = message.encode("utf-8")
     if image is not None and Path(image).exists():
         import cv2                                  # attach a small JPEG of the screenshot
@@ -79,9 +81,10 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
 
 def alert(key: str, title: str, message: str, priority: str = "default",
           tags: str = "robot", state=None, force: bool = False, sender=_post,
-          image=None, click: str | None = None) -> bool:
+          image=None, click: str | None = None, actions: str | None = None) -> bool:
     """Send unless the same key was sent within REPEAT_AFTER. Returns True if sent.
-    `click`: link opened when the alert is tapped (default: the dashboard)."""
+    `click`: link opened when the alert is tapped (default: the dashboard).
+    `actions`: ntfy action buttons ("copy, <label>, <text>; view, <label>, <url>")."""
     if state is None:
         from .jobs import State
         state = State()
@@ -90,7 +93,7 @@ def alert(key: str, title: str, message: str, priority: str = "default",
     if not force and now - sent.get(key, 0) < REPEAT_AFTER:
         return False
     try:
-        kw = {"click": click} if click else {}
+        kw = {k: v for k, v in (("click", click), ("actions", actions)) if v}
         if image is not None:
             sender(title, message, priority, tags, image, **kw)
         else:

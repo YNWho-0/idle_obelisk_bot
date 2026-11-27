@@ -952,7 +952,7 @@ def test_wiki_codes_parse_and_alert_only_new_ones():
     st = _jobs.State(_TMP / "codes_state.json")
     sent = []
     def alert(key, title, msg, **kw):
-        sent.append((key, title, msg, kw.get("click"))); return ok[0]
+        sent.append((key, title, msg, kw.get("click"), kw.get("actions"))); return ok[0]
     ok = [True]
     page = [CODES_PAGE]
     run = lambda **kw: codes.check(state=st, fetch=lambda: page[0], alert=alert, **kw)
@@ -966,9 +966,13 @@ def test_wiki_codes_parse_and_alert_only_new_ones():
     assert "NEWGIFTS" not in st.get(codes.STATE_KEY)
     ok[0] = True
     assert run() == ["NEWGIFTS"] and len(sent) == 2
-    key, title, msg, click = sent[-1]
+    key, title, msg, click, actions = sent[-1]
     assert title == "New Obelisk code: NEWGIFTS" and msg.startswith("NEWGIFTS: 10x Gifts\n")
-    assert click == codes.PAGE_URL and "NEWGIFTS" in st.get(codes.STATE_KEY)
+    assert click == "market://launch?id=com.checkbox.minershminer"
+    assert actions == f"copy, Copy code, NEWGIFTS; view, Wiki, {codes.PAGE_URL}"
+    assert "NEWGIFTS" in st.get(codes.STATE_KEY)
+    four = {c: {} for c in ("A", "B", "C", "D")}
+    assert codes.actions(four) == "copy, Copy A, A; copy, Copy B, B; copy, Copy C, C"
     page[0] = CODES_PAGE                                              # removed from the wiki
     assert run() == [] and "NEWGIFTS" in st.get(codes.STATE_KEY)      # stays known
     page[0] = "== Reward Codes ==\nthe layout changed"
@@ -985,7 +989,8 @@ def test_alert_click_link_is_passed_only_when_given():
     st = _jobs.State(_TMP / "click_state.json")
     notify.alert("a", "t", "m", state=st, sender=lambda *a, **kw: calls.append(kw))
     notify.alert("b", "t", "m", state=st, click="https://x", sender=lambda *a, **kw: calls.append(kw))
-    assert calls == [{}, {"click": "https://x"}]
+    notify.alert("c", "t", "m", state=st, actions="copy, Copy, X", sender=lambda *a, **kw: calls.append(kw))
+    assert calls == [{}, {"click": "https://x"}, {"actions": "copy, Copy, X"}]
 
 
 def test_dashboard_updates_itself():

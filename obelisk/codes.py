@@ -11,6 +11,7 @@ counts as seen once its alert went out, so a failed alert is retried the next
 day. If the page loads but no codes can be read from it (the wiki changed its
 layout), one alert says so instead of staying silent forever.
 
+The alert's buttons copy each new code; tapping the alert itself opens the game.
 It never touches the game: redeeming stays a manual step (Menu > Options > Enter Code).
 """
 
@@ -22,7 +23,7 @@ import re
 import urllib.parse
 import urllib.request
 
-from . import notify
+from . import PACKAGE, notify
 
 log = logging.getLogger("obelisk.codes")
 
@@ -31,6 +32,10 @@ PAGE = "Codes"
 PAGE_URL = "https://shminer.miraheze.org/wiki/Codes"
 USER_AGENT = "idle-obelisk-bot-codes-check/1.0 (daily, one request)"
 STATE_KEY = "wiki_codes_known"
+# Tapping the new-code alert opens the game on the phone (the Play Store's
+# "launch" link starts an installed app); its buttons copy the code(s).
+GAME_URL = f"market://launch?id={PACKAGE}"
+MAX_BUTTONS = 3                                 # ntfy shows at most 3 action buttons
 
 
 def fetch_wikitext() -> str:
@@ -87,6 +92,15 @@ def message(new: dict[str, dict]) -> str:
     return "\n".join(lines) + "\nRedeem: Menu > Options > Enter Code."
 
 
+def actions(new: dict[str, dict]) -> str:
+    """ntfy buttons: one "Copy CODE" per new code (first 3); with room left, the wiki page."""
+    codes = list(new)[:MAX_BUTTONS]
+    buttons = [f"copy, Copy {'code' if len(new) == 1 else c}, {c}" for c in codes]
+    if len(buttons) < MAX_BUTTONS:
+        buttons.append(f"view, Wiki, {PAGE_URL}")
+    return "; ".join(buttons)
+
+
 def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = False) -> list[str]:
     """Returns the new codes (alerted, or would be with dry_run)."""
     if state is None:
@@ -124,6 +138,6 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
         return list(new)
     title = f"New Obelisk code{'s' if len(new) > 1 else ''}: {', '.join(new)}"
     if alert("codes:" + ",".join(sorted(new)), title, message(new), tags="gift", state=state,
-             force=True, click=PAGE_URL):
+             force=True, click=GAME_URL, actions=actions(new)):
         state.set(STATE_KEY, sorted(set(known) | set(new)))   # removed codes stay known
     return list(new)
