@@ -45,3 +45,22 @@ one `appops set com.android.mms.service POST_NOTIFICATION ignore` worked
 
 Note: revoking the permission makes Android stop that app, so only do this
 while the bot is between sessions.
+
+## adb key no longer expires (2026-11-26)
+
+Android 11+ forgets an approved adb key after 7 days by default. On
+2026-11-24 03:29 it deleted `/data/misc/adb/adb_keys`. The bot's open
+connection kept working until the Waydroid restart on 2026-11-26 18:48.
+After that every start failed with `device unauthorized`.
+
+| Setting | Original | Changed to | Restore with |
+|---|---|---|---|
+| adb authorization timeout | unset (default 7 days) | never (`global adb_allowed_connection_time 0`) | `A settings delete global adb_allowed_connection_time` |
+
+If it happens again, put the Pi's key back from the Pi itself (no sudo; the
+folder is owned by `raspberry`):
+
+    cp ~/.android/adbkey.pub ~/.local/share/waydroid/data/misc/adb/adb_keys
+    chmod 0640 ~/.local/share/waydroid/data/misc/adb/adb_keys
+
+The bot connects on its next restart (within a minute).
