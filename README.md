@@ -187,7 +187,12 @@ unless it needs a look). Each kind is sent at most once per 6 h, except
 outages (`obelisk/outage.py`): one alert when the bot goes down, reminders
 at 30 min and 1 h, a STOPPED alert at 2 h, and "OK again" after the next
 good session.
-`venv/bin/python -m obelisk notify-test` sends a test alert.
+The dashboard's **Phone alerts** card turns each type on or off (bot stopped,
+bot down / OK again, automatic restarts, health check, cloud save, game
+problems, game updated, new codes, Pi rebooted, daily summary); the choice is
+kept in `logs/state.json` (`alerts_off`). Codes found while "New reward codes"
+is off are remembered, so turning it back on doesn't send old ones.
+`venv/bin/python -m obelisk notify-test` sends a test alert (never turned off).
 
 ## How it works
 

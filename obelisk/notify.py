@@ -5,6 +5,10 @@ messages, so they only carry bot status).
 Each alert has a key; the same key is sent at most once per REPEAT_AFTER
 seconds (remembered in logs/state.json), so a stuck bot doesn't spam. Sending
 never raises: a failed alert is only logged.
+
+Each key belongs to one of TYPES; the dashboard's Phone alerts card turns a
+type off (its ids are kept in state.json "alerts_off"). Keys of no type, like
+the notify-test alert, are always sent.
 """
 
 from __future__ import annotations
@@ -19,6 +23,59 @@ log = logging.getLogger("obelisk.notify")
 CONF = Path(__file__).resolve().parent.parent / "notify.conf"
 SERVER = "https://ntfy.sh"
 REPEAT_AFTER = 6 * 3600
+OFF_KEY = "alerts_off"
+
+# (id, label, what it covers, alert keys: exact, or a prefix ending in "_" or ":")
+TYPES = [
+    ("stopped", "Bot stopped", "Gems dropped, repeated failures, the game crashing at "
+     "every start, or down for 2 h: the bot stops until you restart it.",
+     ("gem_guard", "repeated_failures", "android_audio_stop", "outage_gave_up")),
+    ("outage", "Bot down / OK again", "The bot can't start (retried every minute), "
+     "reminders at 30 min and 1 h, and OK again after the next good session.",
+     ("crash", "outage_reminder", "outage_over")),
+    ("restarts", "Automatic restarts", "The bot restarts Waydroid or reboots the Pi "
+     "by itself (frozen screen, game sound crash).",
+     ("freeze_restart", "freeze_reboot", "freeze_reboot_failed", "android_audio")),
+    ("health", "Health check problems", "The 50-min health check finds the bot not "
+     "running, or Android needing a restart or the Pi a reboot.", ("health_",)),
+    ("cloud", "Cloud save", "Cloud save conflicts, a game version mismatch, and loading "
+     "your newer save from the cloud.",
+     ("cloud_conflict", "cloud_version_block", "cloud_download")),
+    ("game", "Game problems", "Stuck on an unknown screen, a session that couldn't "
+     "finish, or keep-open ending early.",
+     ("stuck_screen", "session_timeout", "keep_open_stuck")),
+    ("game_updated", "Game updated", "The game on the Pi updated to a new version.",
+     ("game_updated",)),
+    ("codes", "New reward codes", "A new code on the wiki's Codes page (or the page "
+     "can't be read any more).", ("codes:", "codes_unreadable")),
+    ("boot", "Pi rebooted", "The check 8 min after the Pi starts.", ("bootcheck_",)),
+    ("daily", "Daily summary", "The report just after midnight.", ("daily_",)),
+]
+
+
+def type_of(key: str) -> str | None:
+    """The TYPES id an alert key belongs to (None: always sent)."""
+    for tid, _label, _what, keys in TYPES:
+        if any(key == k or (k[-1] in "_:" and key.startswith(k)) for k in keys):
+            return tid
+    return None
+
+
+def enabled(key: str, state=None) -> bool:
+    """False when the key's type was turned off on the dashboard."""
+    if state is None:
+        from .jobs import State
+        state = State()
+    tid = type_of(key)
+    return tid is None or tid not in (state.get(OFF_KEY) or [])
+
+
+def set_enabled(tid: str, on: bool, state) -> None:
+    if tid not in {t[0] for t in TYPES}:
+        raise ValueError(tid)
+    off = set(state.get(OFF_KEY) or [])
+    off.discard(tid) if on else off.add(tid)
+    state.set(OFF_KEY, sorted(off))
 
 
 def topic() -> str | None:
@@ -82,13 +139,17 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
 def alert(key: str, title: str, message: str, priority: str = "default",
           tags: str = "robot", state=None, force: bool = False, sender=_post,
           image=None, click: str | None = None, actions: str | None = None) -> bool:
-    """Send unless the same key was sent within REPEAT_AFTER. Returns True if sent.
+    """Send unless the same key was sent within REPEAT_AFTER or its type is
+    turned off (see TYPES). Returns True if sent.
     `click`: link opened when the alert is tapped (default: the dashboard; "" = none,
     so the iPhone ntfy app copies the message text when the alert is tapped).
     `actions`: ntfy action buttons (shown on iPhone when the alert is long-pressed)."""
     if state is None:
         from .jobs import State
         state = State()
+    if not enabled(key, state):
+        log.info("alert not sent (turned off on the dashboard): %s", title)
+        return False
     sent = state.get("alerts_sent") or {}
     now = time.time()
     if not force and now - sent.get(key, 0) < REPEAT_AFTER:

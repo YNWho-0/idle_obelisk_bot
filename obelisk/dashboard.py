@@ -28,7 +28,7 @@ from markupsafe import Markup, escape
 
 from . import stats as stats_mod
 from . import usage
-from . import redeem
+from . import notify, redeem
 from .codes import STATE_KEY as CODES_KNOWN, PAGE_URL as CODES_URL
 from .summary import RE_LINE, summarize
 
@@ -234,6 +234,8 @@ def collect() -> dict:
         "codes_req": st.get(redeem.REQUEST),
         "codes_last": st.get(redeem.LAST),
         "codes_known": len(st.get(CODES_KNOWN) or []),
+        "alerts": [(tid, label, what, tid not in (st.get(notify.OFF_KEY) or []))
+                   for tid, label, what, _keys in notify.TYPES],
     }
 
 
@@ -365,6 +367,11 @@ a{color:var(--accent)}
 background:var(--card);color:var(--fg)}.ctl button:disabled{opacity:.5}
 .ctl button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:600}
 .ctl button.stop:not(:disabled){border-color:var(--bad);color:var(--bad);font-weight:600}
+.alerts{display:flex;flex-direction:column}.alerts div{display:flex;gap:10px;align-items:center;
+padding:8px 0;border-top:1px solid var(--line)}.alerts div:first-child{border-top:0;padding-top:0}
+.alerts p{flex:1;margin:0}.alerts small{display:block;color:var(--muted);font-size:12px}
+.alerts p.off b{color:var(--muted)}.alerts button{min-width:62px}
+.alerts button.on{border-color:var(--ok);color:var(--ok);font-weight:600}
 .meters{display:grid;grid-template-columns:repeat(2,1fr);gap:8px 14px;margin-bottom:12px}
 .meters div{font-size:13px}.meters b{float:right}.meters small{color:var(--muted);font-size:12px}
 .meter{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:3px 0 1px}
@@ -479,6 +486,17 @@ PAGE = """<!doctype html><html lang="en"><head>
   {% if d.restart_running %}<div class="WARNING">restart in progress…</div>{% endif %}
   {% for line in d.restart_log|reverse %}<div>{{ line }}</div>{% endfor %}
  </div>{% endif %}
+</div>
+
+<div class="card" id="card-alerts" data-live>
+ <h2>Phone alerts</h2>
+ <form method="post" action="control" class="alerts ctl">
+  {% for tid, label, what, on in d.alerts %}<div><p class="{{ '' if on else 'off' }}"><b>{{ label }}</b><small>{{ what }}</small></p>
+   <button name="a" value="alert_{{ 'off' if on else 'on' }}:{{ tid }}" class="{{ 'on' if on }}"
+    {% if on and tid == 'stopped' %}onclick="return confirm('Turn off the alerts for when the bot stops? You would not hear that it needs a restart.')"{% endif %}
+    title="{{ 'On: tap to turn off' if on else 'Off: tap to turn on' }}">{{ 'On' if on else 'Off' }}</button></div>{% endfor %}
+ </form>
+ <span class="sub">Sent to the ntfy topic in notify.conf. Off: nothing is sent for that type (the bot still logs it).</span>
 </div>
 
 <div class="card" id="card-res" data-live><h2>Resources</h2>
@@ -942,6 +960,13 @@ def create_app() -> Flask:
                 st.set(redeem.REQUEST, True)
                 if not st.get("keep_open_until"):
                     st.set("session_now", True)     # runs in a session, after the cloud check
+        elif a and a.startswith(("alert_on:", "alert_off:")):
+            kind, tid = a.split(":", 1)
+            try:
+                notify.set_enabled(tid, kind == "alert_on", st)
+            except ValueError:
+                abort(400)
+            return redirect("./#card-alerts", code=303)
         elif a == "keep_stop":
             st.set("keep_open_until", None)
         elif a == "keep_pi":

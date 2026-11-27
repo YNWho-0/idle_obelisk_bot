@@ -551,7 +551,7 @@ class Scheduler:
         st = State()
         last = st.get("audio_restart_at")
         if last is not None and now - last < AUDIO_RESTART_GAP:
-            self.stop("android_audio", "Obelisk bot STOPPED: game crashes on start",
+            self.stop("android_audio_stop", "Obelisk bot STOPPED: game crashes on start",
                       "The game crashes at start because Android's sound is out of memory, "
                       f"and restarting Waydroid {(now - last) / 60:.0f} min ago didn't fix it. "
                       "Try rebooting the Pi.")
@@ -561,7 +561,7 @@ class Scheduler:
             from .dashboard import start_restart
         err = start_restart("all")
         if err:
-            self.stop("android_audio", "Obelisk bot STOPPED: game crashes on start",
+            self.stop("android_audio_stop", "Obelisk bot STOPPED: game crashes on start",
                       "The game crashes at start because Android's sound is out of memory, "
                       f"and the Waydroid restart couldn't start ({err}). "
                       "Use the dashboard's Restart Waydroid + bot.")

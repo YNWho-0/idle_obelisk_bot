@@ -125,9 +125,10 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
     log.info("codes: new on the wiki: %s", ", ".join(new))
     if dry_run:
         return list(new)
+    muted = not notify.enabled("codes:", state)      # turned off: just remember them
     sent = [code for code, info in new.items()          # one alert per code; no tap link,
-            if alert("codes:" + code, title(info), code, tags="gift", state=state,  # so ntfy
-                     force=True, click="", actions=OPEN_GAME)]                       # can copy it
+            if muted or alert("codes:" + code, title(info), code, tags="gift",  # so ntfy
+                              state=state, force=True, click="", actions=OPEN_GAME)]  # copies it
     if sent:
         state.set(STATE_KEY, sorted(set(known) | set(sent)))  # removed codes stay known
     return list(new)

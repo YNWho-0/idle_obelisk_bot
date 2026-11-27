@@ -994,6 +994,56 @@ def test_alert_click_link_is_passed_only_when_given():
     assert calls == [{}, {"click": "https://x"}, {"click": ""}, {"actions": "view, a, b://"}]
 
 
+def test_alert_types_cover_every_key_and_can_be_turned_off():
+    from obelisk import notify
+    src = "".join(p.read_text() for p in (ROOT / "obelisk").glob("*.py"))
+    keys = set(re.findall(r'(?:alert|self\.stop)\(f?"([a-z_:]+)', src)) - {"key"}
+    assert len(keys) > 20 and {k for k in keys if notify.type_of(k) is None} == {"test"}
+    assert notify.type_of("daily_2026-11-26") == "daily" and notify.type_of("codes:ABC") == "codes"
+    assert notify.type_of("android_audio") == "restarts"
+    assert notify.type_of("android_audio_stop") == "stopped"
+    st = _jobs.State(_TMP / "alerts_off_state.json")
+    sent = []
+    send = lambda *a, **kw: sent.append(a[0])
+    notify.set_enabled("daily", False, st)
+    assert st.get(notify.OFF_KEY) == ["daily"]
+    assert not notify.alert("daily_x", "summary", "m", state=st, sender=send, force=True)
+    assert notify.alert("gem_guard", "stopped", "m", state=st, sender=send)
+    assert notify.alert("test", "test", "m", state=st, sender=send)          # never turned off
+    notify.set_enabled("daily", True, st)
+    assert notify.alert("daily_x", "summary", "m", state=st, sender=send)
+    assert sent == ["stopped", "test", "summary"] and st.get(notify.OFF_KEY) == []
+    try:
+        notify.set_enabled("nope", False, st); assert False
+    except ValueError:
+        pass
+    from obelisk import codes                  # codes turned off: remembered, not alerted
+    st.set(codes.STATE_KEY, ["OLD"]); notify.set_enabled("codes", False, st)
+    page = "== Reward Codes ==\n| {{Code|OLD}} || x\n| {{Code|NEW}} || y\n"
+    got = []
+    assert codes.check(state=st, fetch=lambda: page, alert=lambda *a, **k: got.append(a)) == ["NEW"]
+    assert not got and st.get(codes.STATE_KEY) == ["NEW", "OLD"]
+
+
+def test_dashboard_alert_toggles():
+    import obelisk.dashboard as D
+    D.CONF = _TMP / "dash.conf"
+    logs, D.LOGS = D.LOGS, _TMP
+    try:
+        app = D.create_app(); tok = D.ensure_conf()["token"]
+        c = app.test_client(); c.get("/?t=" + tok)
+        assert 'value="alert_off:health"' in c.get("/").get_data(as_text=True)
+        r = c.post("/control", data={"a": "alert_off:health"})
+        assert r.status_code == 303 and r.headers["Location"].endswith("#card-alerts")
+        assert "health" in _jobs.State().get("alerts_off")
+        assert 'value="alert_on:health"' in c.get("/").get_data(as_text=True)
+        c.post("/control", data={"a": "alert_on:health"})
+        assert "health" not in _jobs.State().get("alerts_off")
+        assert c.post("/control", data={"a": "alert_off:nope"}).status_code == 400
+    finally:
+        D.LOGS = logs
+
+
 def test_dashboard_updates_itself():
     import obelisk.dashboard as D
     D.CONF = _TMP / "dash.conf"
@@ -1003,7 +1053,7 @@ def test_dashboard_updates_itself():
         c = app.test_client(); c.get("/?t=" + tok)
         page = c.get("/").get_data(as_text=True)
         ids = re.findall(r'id="([\w-]+)" data-live', page)
-        assert len(ids) == len(set(ids)) == 13 and "card-keep" in ids and "updated" in ids
+        assert len(ids) == len(set(ids)) == 14 and "card-keep" in ids and "updated" in ids
         assert "card-codes" in ids
         assert "card-res" in ids and "Bot total" in page      # Resources card rendered
         assert "window.dashRefresh" in page and page.count('http-equiv="refresh"') == 1
