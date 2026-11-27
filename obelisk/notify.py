@@ -21,14 +21,19 @@ SERVER = "https://ntfy.sh"
 REPEAT_AFTER = 6 * 3600
 
 
-def topic() -> str | None:
+def conf_value(name: str) -> str | None:
+    """A 'name=value' line of notify.conf (None if missing or empty)."""
     try:
         for line in CONF.read_text().splitlines():
-            if line.startswith("topic="):
+            if line.startswith(name + "="):
                 return line.split("=", 1)[1].strip() or None
     except OSError:
         pass
     return None
+
+
+def topic() -> str | None:
+    return conf_value("topic")
 
 
 DASHBOARD_CONF = Path(__file__).resolve().parent.parent / "dashboard.conf"
@@ -50,16 +55,14 @@ def _ascii(text: str) -> str:
 
 
 def _post(title: str, message: str, priority: str, tags: str, image=None,
-          click: str | None = None, actions: str | None = None) -> None:
+          click: str | None = None) -> None:
     t = topic()
     if not t:
         log.info("no notify.conf topic; alert not sent: %s", title)
         return
     headers = {"Title": _ascii(title), "Priority": priority, "Tags": tags}
-    if url := click or dashboard_url():
+    if url := (dashboard_url() if click is None else click):     # "" = no link
         headers["Click"] = url
-    if actions:                                 # ntfy action buttons, e.g. "copy, Copy code, ABC"
-        headers["Actions"] = _ascii(actions)
     data = message.encode("utf-8")
     if image is not None and Path(image).exists():
         import cv2                                  # attach a small JPEG of the screenshot
@@ -81,10 +84,10 @@ def _post(title: str, message: str, priority: str, tags: str, image=None,
 
 def alert(key: str, title: str, message: str, priority: str = "default",
           tags: str = "robot", state=None, force: bool = False, sender=_post,
-          image=None, click: str | None = None, actions: str | None = None) -> bool:
+          image=None, click: str | None = None) -> bool:
     """Send unless the same key was sent within REPEAT_AFTER. Returns True if sent.
-    `click`: link opened when the alert is tapped (default: the dashboard).
-    `actions`: ntfy action buttons ("copy, <label>, <text>; view, <label>, <url>")."""
+    `click`: link opened when the alert is tapped (default: the dashboard; "" = none,
+    so the iPhone ntfy app copies the message text when the alert is tapped)."""
     if state is None:
         from .jobs import State
         state = State()
@@ -93,7 +96,7 @@ def alert(key: str, title: str, message: str, priority: str = "default",
     if not force and now - sent.get(key, 0) < REPEAT_AFTER:
         return False
     try:
-        kw = {k: v for k, v in (("click", click), ("actions", actions)) if v}
+        kw = {"click": click} if click is not None else {}
         if image is not None:
             sender(title, message, priority, tags, image, **kw)
         else:

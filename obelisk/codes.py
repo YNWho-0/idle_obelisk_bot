@@ -11,7 +11,11 @@ counts as seen once its alert went out, so a failed alert is retried the next
 day. If the page loads but no codes can be read from it (the wiki changed its
 layout), one alert says so instead of staying silent forever.
 
-The alert's buttons copy each new code; tapping the alert itself opens the game.
+Each new code gets its own alert whose text is just the code: tapping it in the
+iPhone ntfy app copies it. With "ios_shortcut=<name>" in notify.conf, tapping
+runs that iOS Shortcut with the code as input instead (made by the user once:
+"Copy to Clipboard" of the Shortcut Input, then "Open App" Idle Obelisk Miner),
+so one tap copies the code and opens the game.
 It never touches the game: redeeming stays a manual step (Menu > Options > Enter Code).
 """
 
@@ -23,7 +27,7 @@ import re
 import urllib.parse
 import urllib.request
 
-from . import PACKAGE, notify
+from . import notify
 
 log = logging.getLogger("obelisk.codes")
 
@@ -32,10 +36,6 @@ PAGE = "Codes"
 PAGE_URL = "https://shminer.miraheze.org/wiki/Codes"
 USER_AGENT = "idle-obelisk-bot-codes-check/1.0 (daily, one request)"
 STATE_KEY = "wiki_codes_known"
-# Tapping the new-code alert opens the game on the phone (the Play Store's
-# "launch" link starts an installed app); its buttons copy the code(s).
-GAME_URL = f"market://launch?id={PACKAGE}"
-MAX_BUTTONS = 3                                 # ntfy shows at most 3 action buttons
 
 
 def fetch_wikitext() -> str:
@@ -82,23 +82,19 @@ def parse(wikitext: str) -> dict[str, dict]:
     return out
 
 
-def message(new: dict[str, dict]) -> str:
-    lines = []
-    for code, info in new.items():
-        line = f"{code}: {info['reward'] or 'reward not listed'}"
-        if info["requires"]:
-            line += f" (needs {info['requires']})"
-        lines.append(line)
-    return "\n".join(lines) + "\nRedeem: Menu > Options > Enter Code."
+def title(info: dict) -> str:
+    """Alert title: the reward (the alert's text is the bare code, for copying)."""
+    t = f"New Obelisk code: {info['reward'] or 'reward not listed'}"
+    return t + (f" (needs {info['requires']})" if info["requires"] else "")
 
 
-def actions(new: dict[str, dict]) -> str:
-    """ntfy buttons: one "Copy CODE" per new code (first 3); with room left, the wiki page."""
-    codes = list(new)[:MAX_BUTTONS]
-    buttons = [f"copy, Copy {'code' if len(new) == 1 else c}, {c}" for c in codes]
-    if len(buttons) < MAX_BUTTONS:
-        buttons.append(f"view, Wiki, {PAGE_URL}")
-    return "; ".join(buttons)
+def tap_link(code: str, shortcut: str | None) -> str:
+    """"" (tap copies the alert text: the code) or the iOS Shortcut run link."""
+    if not shortcut:
+        return ""
+    q = urllib.parse.urlencode({"name": shortcut, "input": "text", "text": code},
+                               quote_via=urllib.parse.quote)
+    return f"shortcuts://run-shortcut?{q}"
 
 
 def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = False) -> list[str]:
@@ -136,8 +132,10 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
     log.info("codes: new on the wiki: %s", ", ".join(new))
     if dry_run:
         return list(new)
-    title = f"New Obelisk code{'s' if len(new) > 1 else ''}: {', '.join(new)}"
-    if alert("codes:" + ",".join(sorted(new)), title, message(new), tags="gift", state=state,
-             force=True, click=GAME_URL, actions=actions(new)):
-        state.set(STATE_KEY, sorted(set(known) | set(new)))   # removed codes stay known
+    shortcut = notify.conf_value("ios_shortcut")
+    sent = [code for code, info in new.items()          # one alert per code: tap copies it
+            if alert("codes:" + code, title(info), code, tags="gift", state=state,
+                     force=True, click=tap_link(code, shortcut))]
+    if sent:
+        state.set(STATE_KEY, sorted(set(known) | set(sent)))  # removed codes stay known
     return list(new)

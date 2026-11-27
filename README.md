@@ -282,8 +282,12 @@ dashboard service records that history once a minute to `logs/usage.csv`
 
 **New codes:** `obelisk-codes.timer` checks the fan wiki's
 [Codes page](https://shminer.miraheze.org/wiki/Codes) once a day (around 18:00)
-and sends a phone alert with the code and its reward when a new one is listed;
-tapping it opens the page. Redeeming stays manual (Menu > Options > Enter Code).
+and sends one phone alert per new code: the title is the reward, the text is
+just the code. On iPhone, tapping the alert in ntfy copies the code. To also
+open the game with that tap, make an iOS Shortcut once (Shortcuts app > + :
+"Copy to Clipboard" with Shortcut Input, then "Open App" > Idle Obelisk Miner;
+name it e.g. "Obelisk Code") and add `ios_shortcut=Obelisk Code` to
+`notify.conf`. Redeeming stays manual (Menu > Options > Enter Code).
 `venv/bin/python -m obelisk codes --dry-run` lists what the page has now. Install:
 `systemctl --user link ~/idle_obelisk_bot/systemd/obelisk-codes.service`, then
 `systemctl --user enable --now ~/idle_obelisk_bot/systemd/obelisk-codes.timer`.
