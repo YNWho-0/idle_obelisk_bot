@@ -285,11 +285,7 @@ dashboard service records that history once a minute to `logs/usage.csv`
 and sends one phone alert per new code: the title is the reward, the text is
 just the code. On iPhone, tapping the alert opens ntfy; tapping the message
 there copies the code. Long-pressing the alert shows an **Open game** button
-(`idleobeliskminer://`). To copy
-and open the game with a single tap, make an iOS Shortcut once (Shortcuts app > + :
-"Copy to Clipboard" with Shortcut Input, then "Open App" > Idle Obelisk Miner;
-name it e.g. "Obelisk Code") and add `ios_shortcut=Obelisk Code` to
-`notify.conf`. Redeeming stays manual (Menu > Options > Enter Code).
+(`idleobeliskminer://`). Redeeming stays manual (Menu > Options > Enter Code).
 `venv/bin/python -m obelisk codes --dry-run` lists what the page has now. Install:
 `systemctl --user link ~/idle_obelisk_bot/systemd/obelisk-codes.service`, then
 `systemctl --user enable --now ~/idle_obelisk_bot/systemd/obelisk-codes.timer`.

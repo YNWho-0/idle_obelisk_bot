@@ -21,19 +21,14 @@ SERVER = "https://ntfy.sh"
 REPEAT_AFTER = 6 * 3600
 
 
-def conf_value(name: str) -> str | None:
-    """A 'name=value' line of notify.conf (None if missing or empty)."""
+def topic() -> str | None:
     try:
         for line in CONF.read_text().splitlines():
-            if line.startswith(name + "="):
+            if line.startswith("topic="):
                 return line.split("=", 1)[1].strip() or None
     except OSError:
         pass
     return None
-
-
-def topic() -> str | None:
-    return conf_value("topic")
 
 
 DASHBOARD_CONF = Path(__file__).resolve().parent.parent / "dashboard.conf"

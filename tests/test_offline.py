@@ -973,8 +973,6 @@ def test_wiki_codes_parse_and_alert_only_new_ones():
     assert acts[-1] == "view, Open game, idleobeliskminer://"
     assert "NEWGIFTS" in st.get(codes.STATE_KEY)
     assert codes.title(got["WORLDTWOBABY"]) == "New Obelisk code: 20x Gifts (needs W2 Monument)"
-    assert codes.tap_link("A B", "Obelisk Code") == \
-        "shortcuts://run-shortcut?name=Obelisk%20Code&input=text&text=A%20B"
     page[0] = CODES_PAGE                                              # removed from the wiki
     assert run() == [] and "NEWGIFTS" in st.get(codes.STATE_KEY)      # stays known
     page[0] = "== Reward Codes ==\nthe layout changed"

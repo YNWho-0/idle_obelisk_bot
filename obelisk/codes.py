@@ -13,11 +13,7 @@ layout), one alert says so instead of staying silent forever.
 
 Each new code gets its own alert whose text is just the code: on iPhone, tapping
 the alert opens ntfy and tapping the message there copies the code; long-pressing
-the alert shows an "Open game" button
-(the game's idleobeliskminer:// link). With "ios_shortcut=<name>" in notify.conf, tapping
-runs that iOS Shortcut with the code as input instead (made by the user once:
-"Copy to Clipboard" of the Shortcut Input, then "Open App" Idle Obelisk Miner),
-so one tap copies the code and opens the game.
+the alert shows an "Open game" button (the game's idleobeliskminer:// link).
 It never touches the game: redeeming stays a manual step (Menu > Options > Enter Code).
 """
 
@@ -92,13 +88,6 @@ def title(info: dict) -> str:
     return t + (f" (needs {info['requires']})" if info["requires"] else "")
 
 
-def tap_link(code: str, shortcut: str | None) -> str:
-    """"" (tap copies the alert text: the code) or the iOS Shortcut run link."""
-    if not shortcut:
-        return ""
-    q = urllib.parse.urlencode({"name": shortcut, "input": "text", "text": code},
-                               quote_via=urllib.parse.quote)
-    return f"shortcuts://run-shortcut?{q}"
 
 
 def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = False) -> list[str]:
@@ -136,10 +125,9 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
     log.info("codes: new on the wiki: %s", ", ".join(new))
     if dry_run:
         return list(new)
-    shortcut = notify.conf_value("ios_shortcut")
-    sent = [code for code, info in new.items()          # one alert per code: tap copies it
-            if alert("codes:" + code, title(info), code, tags="gift", state=state,
-                     force=True, click=tap_link(code, shortcut), actions=OPEN_GAME)]
+    sent = [code for code, info in new.items()          # one alert per code; no tap link,
+            if alert("codes:" + code, title(info), code, tags="gift", state=state,  # so ntfy
+                     force=True, click="", actions=OPEN_GAME)]                       # can copy it
     if sent:
         state.set(STATE_KEY, sorted(set(known) | set(sent)))  # removed codes stay known
     return list(new)
