@@ -1,9 +1,9 @@
 [Unit]
-Description=Daily wiki codes check (around 18:00)
+Description=Wiki codes check every 2 hours
 
 [Timer]
-OnCalendar=*-*-* 18:00:00
-RandomizedDelaySec=30min
+OnCalendar=*-*-* 00/2:00:00
+RandomizedDelaySec=15min
 # run at next boot if the Pi was off at that time
 Persistent=true
 

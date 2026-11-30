@@ -286,7 +286,7 @@ dashboard service records that history once a minute to `logs/usage.csv`
 (kept 8 days), whether or not the page is open.
 
 **New codes:** `obelisk-codes.timer` checks the fan wiki's
-[Codes page](https://shminer.miraheze.org/wiki/Codes) once a day (around 18:00)
+[Codes page](https://shminer.miraheze.org/wiki/Codes) every 2 hours
 and sends one phone alert per new code: the title is the reward, the text is
 just the code. On iPhone, tapping the alert opens ntfy; tapping the message
 there copies the code. Long-pressing the alert shows an **Open game** button

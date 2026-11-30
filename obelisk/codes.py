@@ -1,14 +1,15 @@
-"""Daily check of the fan wiki's Codes page: a phone alert when a new reward code appears.
+"""Check of the fan wiki's Codes page: a phone alert when a new reward code appears.
 
-  python -m obelisk codes              # check now (obelisk-codes.timer runs it daily)
+  python -m obelisk codes              # check now (obelisk-codes.timer runs it every 2 hours)
   python -m obelisk codes --dry-run    # print what the page lists; no alert, nothing saved
 
-Reads the page's wikitext through the MediaWiki API (one small request a day)
-and takes the rows of its "Reward Codes" table ({{Code|NAME}} || reward ||
+Reads the page's wikitext through the MediaWiki API (one small request every
+2 hours; it was daily until 2026-11-29, when a code added at 20:27 would only
+have been seen the next evening) and takes the rows of its "Reward Codes" table ({{Code|NAME}} || reward ||
 requires || cloud save). Codes already seen are kept in logs/state.json
 ("wiki_codes_known"); the first run only records what's there. A code only
-counts as seen once its alert went out, so a failed alert is retried the next
-day. If the page loads but no codes can be read from it (the wiki changed its
+counts as seen once its alert went out, so a failed alert is retried at the next
+check. If the page loads but no codes can be read from it (the wiki changed its
 layout), one alert says so instead of staying silent forever.
 
 Each new code gets its own alert whose text is just the code: on iPhone, tapping
@@ -34,7 +35,7 @@ PAGE = "Codes"
 PAGE_URL = "https://shminer.miraheze.org/wiki/Codes"
 GAME_URL = "idleobeliskminer://"                # the game's iOS URL scheme
 OPEN_GAME = f"view, Open game, {GAME_URL}"     # ntfy button (long-press the alert)
-USER_AGENT = "idle-obelisk-bot-codes-check/1.0 (daily, one request)"
+USER_AGENT = "idle-obelisk-bot-codes-check/1.0 (every 2 hours, one request)"
 STATE_KEY = "wiki_codes_known"
 
 
@@ -97,7 +98,7 @@ def check(state=None, fetch=fetch_wikitext, alert=notify.alert, dry_run: bool = 
         state = State()
     try:
         codes = parse(fetch())
-    except Exception as e:                      # offline, wiki down: try again tomorrow
+    except Exception as e:                      # offline, wiki down: try again next check
         log.warning("codes: could not read the wiki page: %s", e)
         return []
     if dry_run:
