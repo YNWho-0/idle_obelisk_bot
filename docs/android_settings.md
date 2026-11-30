@@ -64,3 +64,18 @@ folder is owned by `raspberry`):
     chmod 0640 ~/.local/share/waydroid/data/misc/adb/adb_keys
 
 The bot connects on its next restart (within a minute).
+
+## Google app disabled (2026-11-29)
+
+On 2026-11-29 22:30 the Play Store auto-updated the Google app
+(`com.google.android.googlequicksearchbox`). Its post-install compile
+(dexopt) hung, so Android's watchdog killed system_server at 22:40 and again
+at 22:42. That dropped adb until Waydroid was restarted at 22:47. The crash
+reports are in `~/.local/share/waydroid/data/system/dropbox/system_server_watchdog@*`.
+The game doesn't need the Google app, and a disabled app gets no
+auto-updates. Play Store auto-updates stay on so the game keeps up with the
+phone's version.
+
+| Setting | Original | Changed to | Restore with |
+|---|---|---|---|
+| Google app | enabled | disabled (`A pm disable-user --user 0 com.google.android.googlequicksearchbox`) | `A pm enable com.google.android.googlequicksearchbox` |
