@@ -394,6 +394,37 @@ def test_freebie_job_aborts_when_row_not_visible():
         raise AssertionError("expected abort")
 
 
+def _gem_guard_stops(sched, check) -> bool:
+    try:
+        check()
+    except SystemExit:
+        return True
+    return False
+
+
+def test_gem_guard_allows_only_the_events_own_spending():
+    sched = Scheduler(FakeDevice("mining_1bug", {}), [], poll=0)
+    assert sched.EVENT_GEM_COST == 15
+
+    def gap(before, after, ago):
+        sched.last_gems, sched.last_gems_t = before, time.monotonic() - ago
+        return _gem_guard_stops(sched, lambda: sched.check_gem_gap(after, "between jobs"))
+
+    assert not gap(12502, 12487, 5)                    # 2026-12-01 13:08: one event spend
+    assert sched.last_gems == 12487
+    assert gap(12502, 12486, 5)                        # not a whole event spend
+    assert gap(12502, 12472, 5)                        # two spends in 5 s: too fast
+    assert not gap(12502, 12472, 70)                   # two in 70 s: fine
+    assert gap(12502, 12000, 70)                       # a real purchase
+    # during a job its own gain can hide part of a spend (lootbug +3 - 15)
+    spend = lambda before, after, s: _gem_guard_stops(
+        sched, lambda: sched.event_spend("during job 'lootbug'", before, after, s, exact=False))
+    assert not spend(12330, 12318, 7)
+    assert spend(12330, 12314, 7)                      # more than one spend's worth
+    sched.EVENT_GEM_COST = 0                           # no event: any drop stops
+    assert gap(12502, 12487, 5)
+
+
 def test_lootbug_job_presses_bug_then_only_the_x():
     dev = FakeDevice("crate_gone", {
         "crate_gone": [(BUG_SLOTS, ["bug_popup"])],

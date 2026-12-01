@@ -85,6 +85,12 @@ class Scheduler:
     KEEP_OPEN_SHOT_EVERY = 5 * 60   # seconds between dashboard pictures in keep-open mode
     KEEP_OPEN_STUCK = 5 * 60        # seconds off the mining screen before restarting the game
     KEEP_OPEN_MAX_RESTARTS = 3      # restarts in a row without reaching mining, then give up
+    # The winter event spends EVENT_GEM_COST gems on its own about every 80 s,
+    # in the background too (2026-12-01: -495/-570 per 50-min gap, -15 mid-session).
+    # The gem guard lets through at most one such spend per EVENT_SPEND_EVERY s
+    # (plus one). Set EVENT_GEM_COST = 0 when no event spends gems.
+    EVENT_GEM_COST = 15
+    EVENT_SPEND_EVERY = 60
 
     def __init__(self, dev, jobs, interrupts=(), poll: float = 2.0,
                  max_unknown: int = 15, max_failures: int = 3, planner=None, cloud=None):
@@ -110,6 +116,7 @@ class Scheduler:
         self.off_mining_since = None    # keep-open: when the mining screen was last lost
         self.stuck_restarts = 0
         self.last_gems = None           # last good gem reading this session
+        self.last_gems_t = None         # monotonic time of that reading (None: unknown)
         self.founder_claimed = False
         self.long_job_s = 0.0           # time in long jobs this session (not in the limit)
 
@@ -501,30 +508,56 @@ class Scheduler:
         finally:
             if getattr(job, "long", False):
                 self.long_job_s += time.monotonic() - t0
-            self.check_gems(job, before)
+            self.check_gems(job, before, t0)
 
-    def check_gems(self, job, before) -> None:
-        """Gem guard: no bot job may ever leave us with fewer gems. An unreadable
-        'before' falls back on the last good reading."""
+    def check_gems(self, job, before, t0=None) -> None:
+        """Gem guard: no bot job may ever leave us with fewer gems, apart from the
+        event's own spending. An unreadable 'before' falls back on the last good
+        reading."""
         after = stable_gems(self.dev)
+        now = time.monotonic()
         if before is None:
-            before = self.last_gems
+            before, t0 = self.last_gems, self.last_gems_t
         if before is None or after is None:
             log.info("gem guard: couldn't read gems (%s -> %s); not checked", before, after)
             return
-        if after < before:
-            self.gem_stop(f"during job '{job.name}'", before, after)
-        self.last_gems = after
-        log.info("gem guard: %d -> %d ok", before, after)
+        # a job's own gain (lootbug +3, founder +20) can hide part of an event spend
+        note = self.event_spend(f"during job '{job.name}'", before, after,
+                                self.since(t0, now), exact=False)
+        self.last_gems, self.last_gems_t = after, now
+        log.info("gem guard: %d -> %d ok%s", before, after, note)
 
     def check_gem_gap(self, gems, where: str) -> None:
         """The same rule for what happens between jobs: popups and cloud steps press
         buttons too. No drop in 213 such gaps in the logs up to 2026-11-06."""
         if gems is None:
             return
+        now = time.monotonic()
         if self.last_gems is not None and gems < self.last_gems:
-            self.gem_stop(where, self.last_gems, gems)
-        self.last_gems = gems
+            note = self.event_spend(where, self.last_gems, gems, self.since(self.last_gems_t, now),
+                                    exact=True)
+            log.info("gem guard: %d -> %d %s%s", self.last_gems, gems, where, note)
+        self.last_gems, self.last_gems_t = gems, now
+
+    @staticmethod
+    def since(t0, now: float) -> float:
+        """Seconds since t0; an unknown start gives no time, so no event allowance."""
+        return 0.0 if t0 is None else max(now - t0, 0.0)
+
+    def event_spend(self, where: str, before: int, after: int, seconds: float,
+                    exact: bool) -> str:
+        """'' if gems didn't drop; a log note if the drop fits the event's spending
+        in `seconds` (whole spends only when `exact`); else stop the bot."""
+        drop = before - after
+        if drop <= 0:
+            return ""
+        cost = self.EVENT_GEM_COST
+        spends = -(-drop // cost) if cost > 0 else 0
+        allowed = 1 + int(seconds // self.EVENT_SPEND_EVERY)
+        if cost > 0 and spends <= allowed and not (exact and drop % cost):
+            return f" (event spent {drop})"
+        self.gem_stop(where, before, after)
+        return ""
 
     def gem_stop(self, where: str, before: int, after: int) -> None:
         save_failure(self.dev.capture(), f"GEM_GUARD_{where}_{before}_to_{after}")
