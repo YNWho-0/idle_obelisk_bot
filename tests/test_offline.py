@@ -864,6 +864,25 @@ def test_device_reads_the_game_version():
     assert dev.game_version() is None
 
 
+def test_device_play_store_helpers():
+    import obelisk.device as d
+    dev = d.Device()
+    sent = []
+    dev._adb = lambda *a, **k: sent.append(a) or b"<hierarchy/>"
+    dev.open_store_page()
+    assert sent[-1] == ("shell", "am", "start", "-a", "android.intent.action.VIEW",
+                        "-d", "market://details?id=com.checkbox.minershminer")
+    assert dev.ui_dump() == "<hierarchy/>"
+    assert any(a[:3] == ("shell", "uiautomator", "dump") for a in sent)
+    dev.tap(516, 445)
+    assert sent[-1] == ("shell", "input", "tap", "516", "445")
+    try:
+        dev.tap(900, 10)
+        raise AssertionError("tap out of bounds was sent")
+    except d.DeviceError:
+        pass
+
+
 def test_dashboard_failure_tile_counts_today_only():
     import obelisk.dashboard as D
     logs, D.LOGS = D.LOGS, _TMP / "tile"

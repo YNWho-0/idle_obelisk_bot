@@ -149,6 +149,35 @@ class Device:
         m = re.search(r"versionName=(\S+)", out)
         return m.group(1) if m else None
 
+    # ---- Play Store (a normal Android app, unlike the GameMaker game) ------
+
+    def open_store_page(self) -> None:
+        """The game's Play Store page (opens as a sheet with Update/Play)."""
+        if self.dry_run:
+            log.info("DRY RUN open the game's Play Store page")
+            return
+        log.info("opening the game's Play Store page")
+        self._adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
+                  "-d", f"market://details?id={PACKAGE}")
+
+    def ui_dump(self) -> str:
+        """The front app's view tree as uiautomator XML (buttons with their
+        text and bounds). Useless in the game, which draws everything itself."""
+        self._adb("shell", "uiautomator", "dump", "/sdcard/obelisk_ui.xml", timeout=20)
+        return self._adb("exec-out", "cat", "/sdcard/obelisk_ui.xml",
+                         timeout=20).decode(errors="replace")
+
+    def tap(self, x: int, y: int) -> None:
+        """Plain tap, for Android's own apps (the game ignores it: see press)."""
+        x, y = int(x), int(y)
+        if not (0 <= x < WIDTH and 0 <= y < HEIGHT):
+            raise DeviceError(f"tap out of bounds: {x},{y}")
+        if self.dry_run:
+            log.info("DRY RUN tap %d,%d", x, y)
+            return
+        log.info("tap %d,%d", x, y)
+        self._adb("shell", "input", "tap", str(x), str(y))
+
     def go_home(self) -> None:
         """Send the game to the background (it then counts as offline)."""
         if self.dry_run:
