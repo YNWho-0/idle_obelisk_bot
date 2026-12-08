@@ -46,6 +46,8 @@ TYPES = [
      ("stuck_screen", "session_timeout", "keep_open_stuck")),
     ("game_updated", "Game updated", "The game on the Pi updated to a new version.",
      ("game_updated",)),
+    ("game_update", "Game auto-update", "The bot couldn't update the game to match your "
+     "phone's newer save (no update offered yet, or the install failed).", ("game_update_",)),
     ("codes", "New reward codes", "A new code on the wiki's Codes page (or the page "
      "can't be read any more).", ("codes:", "codes_unreadable")),
     ("boot", "Pi rebooted", "The check 8 min after the Pi starts.", ("bootcheck_",)),

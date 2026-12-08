@@ -883,6 +883,145 @@ def test_device_play_store_helpers():
         pass
 
 
+# ---------------------------------------------------------------- game auto-update
+
+STORE_XML = (ROOT / "tests" / "data" / "playstore_update.xml").read_text()
+STORE_XML_PLAY = STORE_XML.replace('text="Update"', 'text="Play"').replace(
+    'content-desc="Update"', 'content-desc="Play"')
+
+
+class StoreDevice:
+    """The Play Store side of the device: view-tree dumps and game versions are
+    played back in order (the last one repeats)."""
+
+    def __init__(self, dumps, versions):
+        self.dumps, self.versions = list(dumps), list(versions)
+        self.taps, self.store_opens, self.homes, self.version_reads = [], 0, 0, 0
+
+    def open_store_page(self):
+        self.store_opens += 1
+
+    def ui_dump(self):
+        return self.dumps.pop(0) if len(self.dumps) > 1 else self.dumps[0]
+
+    def tap(self, x, y):
+        self.taps.append((x, y))
+
+    def game_version(self):
+        self.version_reads += 1
+        return self.versions.pop(0) if len(self.versions) > 1 else self.versions[0]
+
+    def go_home(self):
+        self.homes += 1
+
+    def capture(self):
+        return FRAMES["grid"]
+
+    def sleep(self, s):
+        pass
+
+
+def _run_update(dev, st=None, clock=1000.0):
+    import obelisk.game_update as gu
+    sent = []
+    orig = gu.alert, gu.save_failure
+    gu.alert = lambda key, *a, **k: sent.append(key) or True
+    gu.save_failure = lambda frame, reason: None
+    try:
+        st = st or _jobs.State(_TMP / f"gu{time.monotonic_ns()}.json")
+        return gu.run(dev, st, clock=lambda: clock), sent, st
+    finally:
+        gu.alert, gu.save_failure = orig
+
+
+def test_pi_needs_update():
+    from obelisk.game_update import pi_needs_update
+    assert pi_needs_update((2, 2, 62), (2, 2, 61)) is True
+    assert pi_needs_update((2, 2, 61), (2, 2, 62)) is False
+    assert pi_needs_update((2, 2, 61), (2, 2, 61)) is False
+    assert pi_needs_update(None, (2, 2, 61)) is True
+    assert pi_needs_update((2, 2, 62), None) is True
+
+
+def test_store_button_reads_the_live_dump():
+    from obelisk.game_update import store_button
+    assert store_button(STORE_XML) == ("update", (516, 445))
+
+
+def test_store_button_sees_an_installed_game():
+    from obelisk.game_update import store_button
+    assert store_button(STORE_XML_PLAY) == ("installed", None)
+
+
+def test_store_button_ignores_other_apps_pages():
+    from obelisk.game_update import store_button
+    assert store_button(STORE_XML.replace("Idle Obelisk Miner", "Other Game")) == (None, None)
+    assert store_button("<hierarchy/>") == (None, None)
+    assert store_button("not xml") == (None, None)
+
+
+def test_game_update_installs_and_reports_updated():
+    dev = StoreDevice([STORE_XML], ["2.2.61", None, "2.2.61", "2.2.62"])
+    st = _jobs.State(_TMP / "gu_ok.json")
+    st.set("game_update_wanted", True)
+    outcome, sent, st = _run_update(dev, st)
+    assert outcome == "updated" and dev.taps == [(516, 445)] and dev.homes == 1
+    assert sent == [] and st.get("game_update_tried_at") == 1000.0
+    assert st.get("game_update_wanted") is None
+
+
+def test_game_update_waits_for_the_store_page():
+    dev = StoreDevice(["<hierarchy/>", "<hierarchy/>", STORE_XML], ["2.2.61", "2.2.62"])
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "updated" and dev.taps == [(516, 445)]
+
+
+def test_game_update_not_offered():
+    dev = StoreDevice([STORE_XML_PLAY], ["2.2.61"])
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "not_offered" and dev.taps == [] and dev.homes == 1
+    assert sent == ["game_update_not_offered"]
+
+
+def test_game_update_no_button():
+    dev = StoreDevice(["<hierarchy/>"], ["2.2.61"])
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "no_button" and dev.taps == [] and dev.homes == 1
+    assert sent == ["game_update_no_button"]
+
+
+def test_game_update_timeout():
+    import obelisk.game_update as gu
+    dev = StoreDevice([STORE_XML], ["2.2.61"])
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "timeout" and sent == ["game_update_timeout"] and dev.homes == 1
+    assert dev.version_reads == 1 + gu.INSTALL_POLLS
+
+
+def test_game_update_waits_6_hours_between_tries():
+    import obelisk.game_update as gu
+    dev = StoreDevice([STORE_XML_PLAY], ["2.2.61"])
+    st = _jobs.State(_TMP / "gu_wait.json")
+    assert _run_update(dev, st, clock=1000.0)[0] == "not_offered"
+    assert _run_update(dev, st, clock=1000.0 + gu.RETRY_AFTER - 1)[0] == "waiting"
+    assert dev.store_opens == 1 and dev.homes == 1
+    assert _run_update(dev, st, clock=1000.0 + gu.RETRY_AFTER)[0] == "not_offered"
+    assert dev.store_opens == 2
+
+
+def test_game_update_survives_device_errors():
+    import obelisk.device as d
+    dev = StoreDevice([STORE_XML], ["2.2.61"])
+    dev.ui_dump = lambda: (_ for _ in ()).throw(d.DeviceError("offline"))
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "error" and dev.homes == 1 and sent == ["game_update_error"]
+
+
+def test_game_update_alerts_have_their_own_switch():
+    assert _notify.type_of("game_update_timeout") == "game_update"
+    assert _notify.type_of("game_updated") == "game_updated"
+
+
 def test_dashboard_failure_tile_counts_today_only():
     import obelisk.dashboard as D
     logs, D.LOGS = D.LOGS, _TMP / "tile"
