@@ -554,14 +554,18 @@ class CloudSync:
         return "the cloud save is from game v%s but the Pi's save is from v%s" % shown
 
     def _version_blocked(self, frame, why: str) -> str:
+        from .game_update import WANTED_KEY, pi_needs_update
+        from .playtime import CLOUD_VERSION_ROW, LOCAL_VERSION_ROW, read_version
+        self.state.set(WANTED_KEY, pi_needs_update(read_version(frame, CLOUD_VERSION_ROW),
+                                                   read_version(frame, LOCAL_VERSION_ROW)))
         if not self.state.get("cloud_version_block"):
             shot = save_failure(frame, "cloud_version_block")
             from .notify import alert
             alert("cloud_version_block", "Obelisk bot: update the game",
                   f"{why}, so the game greys out Download. The bot is paused and "
-                  "nothing was overwritten. Update whichever device has the older "
-                  "version (Pi: Play Store); the next session then loads the cloud "
-                  "save by itself. Don't use --keep-pi.",
+                  "nothing was overwritten. If the Pi is the older one it updates itself "
+                  "from the Play Store; if your phone is older, update the game there. "
+                  "The next session then loads the cloud save by itself. Don't use --keep-pi.",
                   priority="high", tags="warning,cloud", state=self.state, image=shot, force=True)
         else:
             self._remind("cloud_version_block", why)
@@ -615,6 +619,7 @@ class CloudSync:
             log.info("cloud: version block over")
             self.state.set("cloud_version_block", None)
             self.state.set("cloud_conflict", None)
+            self.state.set("game_update_wanted", None)
         if download_on:
             cloud_t = read_seconds(frame, CLOUD_ROW)
             if cloud_t is not None and last is not None and cloud_t == last:

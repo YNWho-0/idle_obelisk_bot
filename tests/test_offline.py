@@ -689,6 +689,34 @@ def test_cloud_version_block_ends_with_a_download_after_the_update():
     assert st.get("cloud_last_upload") == (5 * 24 + 23) * 3600 + 49 * 60 + 51
 
 
+def test_version_block_asks_for_a_game_update():
+    st = _jobs.State(_TMP / "vb3.json")                # cloud v2.2.52, Pi v2.2.51
+    st.set("cloud_last_upload", 517416)
+    dev = FakeDevice("crate_gone", {
+        "crate_gone": [(GRID_BTN, ["grid"])],
+        "grid": [(GRID_CLOUD, ["cloud_version_block"])],
+        "cloud_version_block": [(STORE_X, ["store_closed"])],
+    })
+    assert CloudSync(st).upload(dev) == "conflict"
+    assert st.get("game_update_wanted") is True
+
+
+def test_version_block_over_clears_the_update_request():
+    st = _jobs.State(_TMP / "vb4.json")
+    st.set("cloud_last_upload", 517416)
+    st.set("cloud_version_block", "old")
+    st.set("cloud_conflict", "old")
+    st.set("game_update_wanted", True)
+    dev = FakeDevice("crate_gone", {
+        "crate_gone": [(GRID_BTN, ["grid"])],
+        "grid": [(GRID_CLOUD, ["cloud_same_version"])],
+        "cloud_same_version": [(DOWNLOAD_BTN, ["cloud_dl_armed"])],
+        "cloud_dl_armed": [(DOWNLOAD_BTN, ["after_download"])],
+    })
+    assert CloudSync(st).check(dev) == "downloaded"
+    assert st.get("game_update_wanted") is None
+
+
 def test_keep_pi_refuses_during_a_version_block():
     import obelisk.__main__ as cli
     st = _jobs.State()
@@ -1353,6 +1381,36 @@ def test_cloud_conflict_cancels_keep_open_without_a_restart_loop():
     clock[0] += planner.SAVE_WAIT
     sched.session_step()
     assert dev.launches == 1 and planner.started is None
+
+
+def test_blocked_session_updates_the_game_then_starts_again():
+    import obelisk.game_update as gu
+
+    class Cloud:
+        def check(self, dev):
+            return "conflict"
+        def upload(self, dev):
+            raise AssertionError("uploaded during a version block")
+    calls = []
+    orig = gu.run
+    try:
+        for wanted, outcome in ((True, "updated"), (True, "waiting"), (None, "updated")):
+            clock = [6_350_000.0]
+            dev, planner, sched, st = _keep_open_sched(clock, Cloud())
+            st.set("game_update_wanted", wanted)
+            calls.clear()
+            gu.run = lambda dev, state, **k: calls.append(dev) or outcome
+            sched.begin_session()
+            if not wanted:
+                assert calls == []
+            elif outcome == "updated":
+                assert len(calls) == 1 and planner.next_start == planner.earliest
+            else:
+                assert len(calls) == 1 and planner.next_start == clock[0] + planner.EVERY
+            assert dev.homes == 1
+    finally:
+        gu.run = orig
+        _jobs.State().set("game_update_wanted", None)
 
 
 def test_keep_open_comes_back_after_a_bot_restart():

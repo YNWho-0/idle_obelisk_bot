@@ -19,7 +19,7 @@ from pathlib import Path
 
 import cv2
 
-from . import screens
+from . import game_update, screens
 from .gems import stable_gems
 from .notify import alert
 from .outage import report_up
@@ -297,6 +297,17 @@ class Scheduler:
                 log.warning("keep-open: cancelled by the cloud save conflict")
                 State().set("keep_open_until", None)
             self.end_session(upload=False)
+            if State().get(game_update.WANTED_KEY):
+                self.update_game()
+
+    def update_game(self) -> None:
+        """The phone's save needs a newer game: update it from the Play Store
+        (between sessions), then start the next session at once so the cloud
+        check sees matching versions and downloads the phone's save."""
+        outcome = game_update.run(self.dev, State())
+        log.info("game update -> %s", outcome)
+        if outcome == "updated":
+            self.planner.next_start = self.planner.earliest
 
     def note_game_version(self) -> None:
         """Say when the game updates: the update of 2026-11-05 moved a button by

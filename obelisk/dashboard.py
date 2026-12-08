@@ -421,7 +421,7 @@ PAGE = """<!doctype html><html lang="en"><head>
    </form>
    <span class="sub">Pause before playing on the Pi; a running session finishes first.</span></span>
   <span>Cloud</span><span>{% if d.cloud_conflict %}<b style="color:var(--warn)">conflict:</b> {{ d.cloud_conflict }}
-   {% if d.cloud_version_block %}<span class="sub" style="display:block">Update the game on the older device; the next session then loads the cloud save.</span>
+   {% if d.cloud_version_block %}<span class="sub" style="display:block">Update the game on your phone if it's the older one; when the Pi is older it updates itself. The next session then loads the cloud save.</span>
    {% else %}<form method="post" action="control" class="ctl" style="margin-top:6px"><button name="a" value="keep_pi"
     onclick="return confirm('Keep the save on the Pi? The next session overwrites the cloud save, including anything your phone uploaded.')">Keep the Pi save</button></form>
    <span class="sub">Overwrites the cloud save. To keep the phone save instead, play longer on the phone and upload.</span>{% endif %}

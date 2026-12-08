@@ -140,8 +140,9 @@ def main() -> None:
         if args.keep_pi:
             blocked = keep_pi_save(st)
             if blocked:
-                print(f"REFUSED: {blocked}.\nUpdate the game on the older device "
-                      "instead (Pi: Play Store); the next session then loads the cloud save.")
+                print(f"REFUSED: {blocked}.\nThe Pi updates its game by itself when it's the older "
+                      "device; otherwise update the game on the phone. The next session then "
+                      "loads the cloud save.")
                 raise SystemExit(1)
             print("conflict cleared; the next session uploads this device's save "
                   "(overwriting the cloud save)")
