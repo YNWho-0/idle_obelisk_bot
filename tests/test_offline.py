@@ -896,7 +896,8 @@ def test_device_play_store_helpers():
     import obelisk.device as d
     dev = d.Device()
     sent = []
-    dev._adb = lambda *a, **k: sent.append(a) or b"<hierarchy/>"
+    dev._adb = lambda *a, **k: sent.append(a) or (
+        b"UI hierchary dumped to: /sdcard/obelisk_ui.xml\n" if "uiautomator" in a else b"<hierarchy/>")
     dev.open_store_page()
     assert sent[-1] == ("shell", "am", "start", "-a", "android.intent.action.VIEW",
                         "-d", "market://details?id=com.checkbox.minershminer")
@@ -1048,6 +1049,43 @@ def test_game_update_survives_device_errors():
 def test_game_update_alerts_have_their_own_switch():
     assert _notify.type_of("game_update_timeout") == "game_update"
     assert _notify.type_of("game_updated") == "game_updated"
+
+
+def test_ui_dump_never_returns_an_old_file():
+    import obelisk.device as d
+    dev = d.Device()
+    sent = []
+
+    def adb(*a, **k):
+        sent.append(a)
+        if a[:3] == ("shell", "uiautomator", "dump"):
+            return b"ERROR: could not get idle state.\n"
+        return b"<hierarchy>old visit</hierarchy>"
+    dev._adb = adb
+    try:
+        dev.ui_dump()
+        raise AssertionError("a failed dump returned the old file")
+    except d.DeviceError:
+        pass
+    rm = next(i for i, a in enumerate(sent) if a[:2] == ("shell", "rm"))
+    dump = next(i for i, a in enumerate(sent) if a[:3] == ("shell", "uiautomator", "dump"))
+    assert rm < dump
+
+
+def test_game_update_retries_a_failed_dump():
+    import obelisk.device as d
+    dev = StoreDevice([STORE_XML], ["2.2.61", "2.2.62"])
+    fails = [1]
+    real = dev.ui_dump
+
+    def flaky():
+        if fails:
+            fails.pop()
+            raise d.DeviceError("could not get idle state")
+        return real()
+    dev.ui_dump = flaky
+    outcome, sent, _ = _run_update(dev)
+    assert outcome == "updated" and dev.taps == [(516, 445)] and sent == []
 
 
 def test_dashboard_failure_tile_counts_today_only():
@@ -1394,14 +1432,19 @@ def test_blocked_session_updates_the_game_then_starts_again():
     calls = []
     orig = gu.run
     try:
-        for wanted, outcome in ((True, "updated"), (True, "waiting"), (None, "updated")):
+        for wanted, outcome, paused in ((True, "updated", False), (True, "waiting", False),
+                                        (None, "updated", False), (True, "updated", True)):
             clock = [6_350_000.0]
             dev, planner, sched, st = _keep_open_sched(clock, Cloud())
             st.set("game_update_wanted", wanted)
             calls.clear()
             gu.run = lambda dev, state, **k: calls.append(dev) or outcome
+            if paused:                  # paused on the dashboard during the session
+                orig_cloud = sched.cloud.check
+                sched.cloud.check = lambda dev: st.set("paused_until", "forever") or orig_cloud(dev)
             sched.begin_session()
-            if not wanted:
+            st.set("paused_until", None)
+            if not wanted or paused:
                 assert calls == []
             elif outcome == "updated":
                 assert len(calls) == 1 and planner.next_start == planner.earliest

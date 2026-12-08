@@ -162,8 +162,15 @@ class Device:
 
     def ui_dump(self) -> str:
         """The front app's view tree as uiautomator XML (buttons with their
-        text and bounds). Useless in the game, which draws everything itself."""
-        self._adb("shell", "uiautomator", "dump", "/sdcard/obelisk_ui.xml", timeout=20)
+        text and bounds). Useless in the game, which draws everything itself.
+        A failed dump ("could not get idle state") still exits 0 and leaves the
+        file of an earlier visit, so the file is removed first and the dump's
+        own "dumped to" line is required."""
+        self._adb("shell", "rm", "-f", "/sdcard/obelisk_ui.xml")
+        out = self._adb("shell", "uiautomator", "dump", "/sdcard/obelisk_ui.xml",
+                        timeout=20).decode(errors="replace")
+        if "dumped to" not in out:
+            raise DeviceError(f"uiautomator dump failed: {out.strip()}")
         return self._adb("exec-out", "cat", "/sdcard/obelisk_ui.xml",
                          timeout=20).decode(errors="replace")
 

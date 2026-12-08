@@ -95,11 +95,22 @@ def store_button(xml: str):
 
 
 def _find_button(dev):
+    """Retries while the page loads; a failed dump is retried too, and only
+    raises when every one failed."""
+    error = None
     for _ in range(STORE_POLLS):
         dev.sleep(STORE_POLL_S)
-        kind, centre = store_button(dev.ui_dump())
+        try:
+            kind, centre = store_button(dev.ui_dump())
+        except DeviceError as e:
+            log.info("game update: view-tree dump failed (%s); retrying", e)
+            error = error or e
+            continue
+        error = False
         if kind:
             return kind, centre
+    if error:
+        raise error
     return None, None
 
 

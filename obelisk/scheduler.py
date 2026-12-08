@@ -297,8 +297,10 @@ class Scheduler:
                 log.warning("keep-open: cancelled by the cloud save conflict")
                 State().set("keep_open_until", None)
             self.end_session(upload=False)
-            if State().get(game_update.WANTED_KEY):
-                self.update_game()
+            st = State()
+            if st.get(game_update.WANTED_KEY) and not pause_active(st.get("paused_until"),
+                                                                   time.time()):
+                self.update_game()          # paused: someone is about to use the Pi
 
     def update_game(self) -> None:
         """The phone's save needs a newer game: update it from the Play Store
