@@ -85,6 +85,8 @@ class Scheduler:
     KEEP_OPEN_SHOT_EVERY = 5 * 60   # seconds between dashboard pictures in keep-open mode
     KEEP_OPEN_STUCK = 5 * 60        # seconds off the mining screen before restarting the game
     KEEP_OPEN_MAX_RESTARTS = 3      # restarts in a row without reaching mining, then give up
+    KEEP_OPEN_UPLOAD_EVERY = 60 * 60    # seconds between checkpoint uploads in keep-open mode
+    KEEP_OPEN_UPLOAD_RETRY = 10 * 60    # retry this soon if the game didn't settle for one
     # The winter event spends EVENT_GEM_COST gems on its own about every 80 s,
     # in the background too (2026-12-01: -495/-570 per 50-min gap, -15 mid-session).
     # The gem guard lets through at most one such spend per EVENT_SPEND_EVERY s
@@ -115,6 +117,7 @@ class Scheduler:
         self.last_shot = float("-inf")
         self.off_mining_since = None    # keep-open: when the mining screen was last lost
         self.stuck_restarts = 0
+        self.last_checkpoint = None     # keep-open: planner time of the last cloud upload try
         self.last_gems = None           # last good gem reading this session
         self.last_gems_t = None         # monotonic time of that reading (None: unknown)
         self.founder_claimed = False
@@ -206,6 +209,12 @@ class Scheduler:
         elif now - self.off_mining_since >= self.KEEP_OPEN_STUCK:
             self.recover_keep_open()
             return
+        if self.last_checkpoint is None:
+            self.last_checkpoint = now
+        if self.cloud is not None and self.last_screen == screens.MINING \
+                and now - self.last_checkpoint >= self.KEEP_OPEN_UPLOAD_EVERY:
+            self.checkpoint_upload(now)
+            return
         if now - self.last_shot >= self.KEEP_OPEN_SHOT_EVERY:
             self.last_shot = now
             State().set("last_session_at", now)
@@ -254,6 +263,31 @@ class Scheduler:
         self.settle()
         self.last_gems = None
 
+    def checkpoint_upload(self, now: float) -> None:
+        """Keep-open runs for hours on the game's one local save file. On
+        2026-12-11 a power cut broke that file 9 h into a run and none of it had
+        reached the cloud. So every KEEP_OPEN_UPLOAD_EVERY: restart the game (it
+        saves on HOME, then reads the cloud afresh) and run the normal upload,
+        with all its rules: a newer phone save is downloaded, a conflict ends
+        the mode."""
+        self.last_checkpoint = now
+        log.info("keep-open: hourly checkpoint: restarting the game to upload")
+        self.dev.restart_game()
+        self.wait_for_game()
+        self.last_foreground_check = time.monotonic()
+        self.last_gems = None               # a download may change them
+        if not self.settle():
+            log.warning("keep-open: checkpoint: mining screen not stable; trying again in %d min",
+                        self.KEEP_OPEN_UPLOAD_RETRY // 60)
+            self.last_checkpoint = now - self.KEEP_OPEN_UPLOAD_EVERY + self.KEEP_OPEN_UPLOAD_RETRY
+            return
+        result = self.cloud_step("upload")
+        if result == "downloaded":
+            self.settle()                   # reloaded: Offline Gains popups again
+        elif result in ("conflict", "cloud_newer"):
+            log.warning("keep-open: cancelled by the cloud save conflict")
+            State().set("keep_open_until", None)
+
     def end_keep_open(self) -> None:
         """No upload yet: the cloud info on screen is as old as this session, and
         the phone may have uploaded since. HOME saves the game; the next session
@@ -270,6 +304,7 @@ class Scheduler:
         self.last_gems, self.founder_claimed = None, False   # a phone's spending isn't a loss
         self.long_job_s = 0.0
         self.off_mining_since, self.stuck_restarts = None, 0
+        self.last_checkpoint = self.planner.started     # this session's cloud check comes first
         State().set("last_session_at", self.planner.started)
         log.info("session start")
         self.note_game_version()

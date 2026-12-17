@@ -118,11 +118,15 @@ watchdog brings the game back if it leaves the front, and the mode carries on
 after a bot restart. Press the button again to change the
 time, or Stop now to end early. Pausing the bot ends it too.
 
-There are no cloud uploads during the mode, since the game only fetches cloud
-info at startup. When it ends the game goes to the background, and 30 s later a
-normal session restarts it, checks the cloud and uploads. A phone save with more
-play time uploaded in the meantime wins as usual, so the Pi's progress from the
-mode is then lost. A cloud conflict cancels the mode.
+Once an hour during the mode the bot makes a checkpoint: it restarts the game
+(about 30 s; the game saves on HOME and only fetches cloud info at startup) and
+runs the normal cloud upload, then carries on. On 2026-12-11 a power cut broke
+the game's one local save file 9 h into a run, and none of that run had reached
+the cloud; now at most an hour is at risk. When the mode ends the game goes to
+the background, and 30 s later a normal session restarts it, checks the cloud
+and uploads. A phone save with more play time uploaded in the meantime wins as
+usual (a checkpoint downloads it too), so the Pi's progress since its last
+upload is then lost. A cloud conflict cancels the mode.
 
 Every 5 min the mode keeps a full picture in `logs/keep_open/` (newest 300),
 named `_bug`/`_nobug` by whether the lootbug finder sees a bug in it: lootbugs
@@ -303,7 +307,8 @@ game (grid menu > Options > Codes, the game's own letter keyboard) and the card
 shows the game's answer to each, as a picture of the answer line (tap it for the
 whole screen): "Invalid entry", or whatever the game says for a used or new code.
 It runs in the next session after the cloud check, so new rewards are uploaded at
-the end of that session (in keep-open mode: at once, uploaded when the mode ends).
+the end of that session (in keep-open mode: at once, uploaded at the next hourly
+checkpoint or when the mode ends).
 A code answered "Invalid entry" is typed again slowly, checking every letter, in
 case a key press was missed. Pictures of the last run are in `logs/codes/`.
 

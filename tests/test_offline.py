@@ -1390,6 +1390,66 @@ def test_keep_open_end_does_not_upload_on_stale_cloud_info():
     assert dev.launches == 2                                   # upload follows a fresh restart
 
 
+def test_keep_open_uploads_hourly_from_a_fresh_restart():
+    # 2026-12-11: a power cut broke the game's only local save 9 h into a
+    # keep-open run, and none of it had reached the cloud
+    class Cloud:
+        def __init__(self, result="uploaded"):
+            self.calls, self.result = [], result
+        def check(self, dev):
+            self.calls.append("check"); return "in_sync"
+        def upload(self, dev):
+            self.calls.append("upload"); return self.result
+    clock = [6_150_000.0]
+    cloud = Cloud()
+    dev, planner, sched, st = _keep_open_sched(clock, cloud)
+    st.set("keep_open_until", clock[0] + 12 * 3600)
+    sched.session_step(); sched.session_step()
+    assert dev.launches == 1 and cloud.calls == ["check"]
+    clock[0] += 59 * 60
+    sched.session_step()
+    assert dev.launches == 1 and cloud.calls == ["check"]      # not yet
+    clock[0] += 60
+    sched.session_step()
+    assert dev.launches == 2 and cloud.calls == ["check", "upload"]   # fresh restart, then upload
+    assert dev.homes == 0 and sched.kept_until and _jobs.State().get("keep_open_until")
+    clock[0] += 30 * 60
+    sched.session_step()
+    assert cloud.calls == ["check", "upload"]
+    clock[0] += 30 * 60
+    sched.session_step()
+    assert dev.launches == 3 and cloud.calls == ["check", "upload", "upload"]
+    dev.queue = ["options", "no_bugs"]                         # off the mining screen when due
+    clock[0] += 60 * 60
+    sched.session_step()
+    assert dev.launches == 3                                   # waits for the mining screen
+    sched.session_step()
+    assert dev.launches == 4 and cloud.calls[-1] == "upload"
+    st.set("keep_open_until", None)
+    sched.session_step()
+    assert dev.homes == 1
+
+    clock = [6_160_000.0]                                      # a conflict ends the mode
+    cloud = Cloud("conflict")
+    dev, planner, sched, st = _keep_open_sched(clock, cloud)
+    st.set("keep_open_until", clock[0] + 3 * 3600)
+    sched.session_step(); sched.session_step()
+    clock[0] += 60 * 60
+    sched.session_step()
+    assert cloud.calls == ["check", "upload"] and _jobs.State().get("keep_open_until") is None
+    sched.session_step()
+    assert dev.homes == 1 and sched.kept_until is None and cloud.calls == ["check", "upload"]
+
+    clock = [6_170_000.0]                                      # no cloud sync: nothing to do
+    dev, planner, sched, st = _keep_open_sched(clock)
+    st.set("keep_open_until", clock[0] + 3 * 3600)
+    sched.session_step(); sched.session_step()
+    clock[0] += 2 * 3600
+    sched.session_step()
+    assert dev.launches == 1
+    st.set("keep_open_until", None)
+
+
 def test_pause_ends_keep_open():
     clock = [6_200_000.0]
     dev, planner, sched, st = _keep_open_sched(clock)
