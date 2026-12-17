@@ -103,9 +103,18 @@ does this for all of them except Cloud Auto-Save (see the end of this page).
 | Setting | Original | Changed to |
 |---|---|---|
 | **Auto Prestige** | off | **ON** (2026-11-16 04:00, at your request) |
-| **Toggle Interval** | 10s | **180s** (press the red interval button to step through 10-55s, 60, 90, 120, 180 ... 600s) |
+| **Toggle Interval** | 10s | **30s** (2026-12-10; was 180s from 2026-11-16. Press the red interval button to step: 10, 15 ... 55, 60, 90, 120, 180, 240, 300, 360, 420, 600, then back to 10) |
 
-180 s comes from timing 4 manual prestiges on 2026-11-16: it gives the most
-level-ups at level 100+ (each one is a Happy-Bot level-up roll), about 420-520
-per hour depending on the run's speed; 300 s does ~470-480 either way.
+30 s comes from re-timing on 2026-12-10 (the account levels far faster than in
+November, when 180 s won at ~420-520 rolls/h). The metric is Happy-Bot rolls per
+hour: only level-ups at level 100+ roll, so rolls/h = (level at T - 99) x 3600 / T.
+Level badge read at ~4 fps after an auto prestige: level 100 at 8.7 s, 110 at 18 s,
+115 at 26 s, 120 at 35 s, 130 at 61 s, 179 at 600 s. Rolls/h by interval:
+15 s 1680, 20 s ~2000-2160, 25 s 2160, 30 s 2160, 35 s 2060, 40 s 2070,
+60 s 1800, 90 s 1520, 120 s ~1400, 180 s ~1190, 300 s ~850, 600 s 480.
+25 s and 30 s tie; 30 s does it with fewer prestiges. Re-time if leveling speed
+changes a lot (the best interval scales with the time to climb past level 100).
 Auto Prestige only runs while the game is open (keep-open mode), not offline.
+
+The toggle travels with the save: on 2026-12-10 it was found off with a 10 s
+interval (from a downloaded phone save). Check it after any phone-save download.
