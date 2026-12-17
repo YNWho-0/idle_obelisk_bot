@@ -263,7 +263,15 @@ restart-then-reboot happens when adb can't find Android for 5 min
 ("device '…' not found": on 2026-11-17 Android dropped off the network while
 Waydroid's container still said RUNNING), except that then not even the
 Waydroid restart happens while the bot is paused. After
-that the normal outage alerts carry on. If the bot still gave
+that the normal outage alerts carry on.
+
+From 2026-12-02 to 12-17 every frozen screen (6, daily from 12-14) hung the
+first screencap after a session's game relaunch, while the game was still
+opening its window. So the bot now waits 5 s after starting the game before
+any screencap, and a hang within 60 s of a launch restarts Waydroid at once
+instead of after 5 min. Such a launch freeze restarts Waydroid again (rather
+than rebooting the Pi) when the last restart fixed an earlier outage and was
+at least 1 h ago. If the bot still gave
 up, connect with VNC, then `systemctl --user restart obelisk-bot`.
 Every crash/outage alert carries a health picture (`obelisk/health.py`,
 also `venv/bin/python -m obelisk health` or the dashboard's "Check health

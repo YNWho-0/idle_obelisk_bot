@@ -95,6 +95,7 @@ FREEZE_RESTART_AFTER = 5 * 60    # frozen this long (several systemd retries): r
 FREEZE_RESTART_GAP = 6 * 3600    # frozen again within this of the last restart: it didn't help
 FREEZE_REBOOT_AFTER = 10 * 60    # still/again frozen this long after a Waydroid restart: reboot
 FREEZE_REBOOT_GAP = 6 * 3600     # at most one reboot in this long; then the outage path carries on
+LAUNCH_FREEZE_RESTART_GAP = 3600 # a launch freeze may restart Waydroid again after this long
 
 
 def screen_frozen(error: BaseException | str) -> bool:
@@ -105,6 +106,14 @@ def screen_frozen(error: BaseException | str) -> bool:
     text = str(error)
     return (text.startswith("timeout:") and "screencap" in text) or \
         "screencap returned no data" in text
+
+
+def launch_freeze(error: BaseException | str) -> bool:
+    """The screen froze right after the game launch (device.LAUNCH_FREEZE_NOTE):
+    every frozen screen of 2026-12-02..17 was this, and a Waydroid restart
+    fixed each one, so there is no point waiting FREEZE_RESTART_AFTER."""
+    from .device import LAUNCH_FREEZE_NOTE
+    return screen_frozen(error) and LAUNCH_FREEZE_NOTE in str(error)
 
 
 def android_unreachable(error: BaseException | str) -> bool:
@@ -140,6 +149,11 @@ def restart_if_frozen(error: BaseException | str, state=None, now: float | None 
     carries on. Returns True if a restart or reboot was started (the caller
     then exits 0). Call after report_down().
 
+    A launch freeze (launch_freeze) restarts Waydroid at once. If an earlier
+    restart fixed an earlier outage (this one began after it) and was at least
+    LAUNCH_FREEZE_RESTART_GAP ago, it is a new freeze, not a failed restart, so
+    Waydroid is restarted again instead of rebooting the Pi.
+
     The same goes for Android being unreachable over adb (android_unreachable),
     except that then not even the Waydroid restart happens while the bot is
     paused: the paused bot still tries adb at every start, so stopping
@@ -151,7 +165,8 @@ def restart_if_frozen(error: BaseException | str, state=None, now: float | None 
     state = _state(state)
     now = time.time() if now is None else now
     o = state.get("outage") or {}
-    if not o or now - o.get("since", now) < FREEZE_RESTART_AFTER:
+    launch = launch_freeze(error)
+    if not o or (not launch and now - o.get("since", now) < FREEZE_RESTART_AFTER):
         return False
     if android_unreachable(error):
         from .scheduler import pause_active
@@ -159,6 +174,9 @@ def restart_if_frozen(error: BaseException | str, state=None, now: float | None 
             log.info("%s; the bot is paused, so not restarting Waydroid", has_been)
             return False
     last = state.get("freeze_restart_at")
+    if launch and last is not None and o.get("since", now) > last \
+            and now - last >= LAUNCH_FREEZE_RESTART_GAP:
+        last = None                  # that restart worked; this is a new freeze
     if start_restart is None:
         from .dashboard import start_restart
     if last is not None and now - last < FREEZE_RESTART_GAP:
@@ -168,12 +186,14 @@ def restart_if_frozen(error: BaseException | str, state=None, now: float | None 
         log.error("%s, but the Waydroid restart couldn't start: %s", has_been, err)
         return False
     state.set("freeze_restart_at", now)
-    log.warning("%s for %s; restarting Waydroid and the bot", has_been, _fmt(now - o["since"]))
+    what = ("Android's screen froze right after the game launch" if launch
+            else f"{has_been} for {_fmt(now - o['since'])}")
+    log.warning("%s; restarting Waydroid and the bot", what)
     kw = {"state": state, "force": True}
     if sender is not None:
         kw["sender"] = sender
     _alert("freeze_restart", "Obelisk: restarting Waydroid",
-           f"{has_been} for {_fmt(now - o['since'])}. The bot is "
+           f"{what}. The bot is "
            "restarting Waydroid and itself; nothing to do unless another alert follows.",
            tags="arrows_counterclockwise", **kw)
     return True

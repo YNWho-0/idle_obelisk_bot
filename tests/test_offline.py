@@ -1981,6 +1981,49 @@ def test_capture_timeout_nudges_host_and_retries():
         d.nudge_host_display, d.time.sleep = orig_nudge, orig_sleep
 
 
+def test_game_launch_waits_and_marks_a_screencap_hang_right_after_it():
+    # 2026-12-02..17: every frozen screen was the first screencap after a relaunch
+    import obelisk.device as d
+    sleeps, adb = [], []
+    clock = [1000.0]
+    orig = d.time.sleep, d.time.monotonic, d.nudge_host_display
+    d.time.sleep = lambda s: sleeps.append(s)
+    d.time.monotonic = lambda: clock[0]
+    d.nudge_host_display = lambda: True
+    def hang(*a, **k):
+        adb.append(a)
+        if a[:2] == ("exec-out", "screencap"):
+            raise d.DeviceError("timeout: adb -s x exec-out screencap")
+        return b""
+    def frozen_error(dev):
+        try:
+            dev.capture()
+        except d.DeviceError as e:
+            return str(e)
+        raise AssertionError("capture should fail")
+    try:
+        dev = d.Device()
+        dev._adb = hang
+        dev.game_in_front = lambda: False
+        assert d.LAUNCH_FREEZE_NOTE not in frozen_error(dev)        # no launch yet
+        dev.restart_game()
+        assert adb[-1][:3] == ("shell", "am", "start") and sleeps[-1] == d.LAUNCH_SETTLE
+        clock[0] += 30
+        err = frozen_error(dev)
+        assert err.startswith("timeout:") and d.LAUNCH_FREEZE_NOTE in err
+        clock[0] += 60
+        assert d.LAUNCH_FREEZE_NOTE not in frozen_error(dev)        # long after the launch
+        dev.launch_game()
+        assert sleeps[-1] == d.LAUNCH_SETTLE and d.LAUNCH_FREEZE_NOTE in frozen_error(dev)
+        dev._adb = lambda *a, **k: (_ for _ in ()).throw(d.DeviceError("adb -> offline"))
+        try:
+            dev.capture()
+        except d.DeviceError as e:
+            assert str(e) == "adb -> offline"                        # only timeouts are marked
+    finally:
+        d.time.sleep, d.time.monotonic, d.nudge_host_display = orig
+
+
 def test_health_verdicts():
     import obelisk.device as d
     import obelisk.health as hl
@@ -2193,6 +2236,45 @@ def test_frozen_screen_after_the_waydroid_restart_reboots_the_pi_once():
     assert out.restart_if_frozen(frozen, st, t2 + 300, go, snd)
     assert out.restart_if_frozen(frozen, st, t2 + 900, go, snd)
     assert restarts == ["all", "reboot", "all", "reboot"]
+
+
+def test_frozen_screen_right_after_the_game_launch_restarts_waydroid_at_once():
+    import obelisk.device as d
+    import obelisk.outage as out
+    st = _jobs.State(_TMP / "launch_freeze.json")
+    sent, restarts = [], []
+    snd = lambda title, msg, prio, tags, image=None: sent.append((title, msg))
+    go = lambda what: restarts.append(what)
+    plain = "timeout: adb -s 192.168.240.112:5555 exec-out screencap"
+    launch = f"{plain} {d.LAUNCH_FREEZE_NOTE}"
+    assert out.launch_freeze(Exception(launch)) and out.screen_frozen(launch)
+    assert not out.launch_freeze(plain) and not out.launch_freeze(f"adb -> x {d.LAUNCH_FREEZE_NOTE}")
+    t0 = 5_000_000.0
+    out.report_down("crashed", launch, st, t0, snd)
+    assert out.restart_if_frozen(launch, st, t0 + 1, go, snd) and restarts == ["all"]
+    assert sent[-1] == ("Obelisk: restarting Waydroid", "Android's screen froze right after "
+                        "the game launch. The bot is restarting Waydroid and itself; nothing "
+                        "to do unless another alert follows.")
+    # the restarted bot freezes again in the same outage: the restart didn't help
+    out.report_down("crashed", launch, st, t0 + 120, snd)
+    assert not out.restart_if_frozen(launch, st, t0 + 120, go, snd)      # settling
+    assert out.restart_if_frozen(launch, st, t0 + 700, go, snd) and restarts == ["all", "reboot"]
+    # recovered (OK again); a launch freeze 3 h later is a new one: Waydroid again
+    st.set("outage", None)
+    t1 = t0 + 3 * 3600
+    out.report_down("crashed", launch, st, t1, snd)
+    assert out.restart_if_frozen(launch, st, t1, go, snd)
+    assert restarts == ["all", "reboot", "all"] and st.get("freeze_restart_at") == t1
+    # a new outage within LAUNCH_FREEZE_RESTART_GAP of that restart: the old rules
+    st.set("outage", None)
+    t2 = t1 + 30 * 60
+    out.report_down("crashed", launch, st, t2, snd)
+    assert not out.restart_if_frozen(launch, st, t2, go, snd)            # reboot done < 6 h ago
+    assert restarts == ["all", "reboot", "all"]
+    # a plain freeze (not right after a launch) still waits 5 min
+    st2 = _jobs.State(_TMP / "launch_freeze2.json")
+    out.report_down("crashed", plain, st2, t0, snd)
+    assert not out.restart_if_frozen(plain, st2, t0 + 1, go, snd)
 
 
 def test_unreachable_android_restarts_waydroid_then_reboots():

@@ -31,6 +31,16 @@ SAVE_WAIT = 30      # seconds between HOME (the game saves then) and a force-sto
 AUDIO_NO_TRACK = "AudioFlinger could not create track, status: -12"
 AUDIO_CRASH = "Audio_Init()"
 
+# Every frozen screen from 2026-12-02 to 12-17 (6 of them, daily from 12-14) hung
+# the first screencap after the session's game relaunch, taken while the game was
+# still opening its window; only a Waydroid restart brought the screen back. So
+# the first screencap waits LAUNCH_SETTLE after `am start`, and a hang within
+# LAUNCH_FREEZE_WINDOW of a launch is marked LAUNCH_FREEZE_NOTE, which lets the
+# outage code restart Waydroid at once instead of after 5 min (see outage.py).
+LAUNCH_SETTLE = 5
+LAUNCH_FREEZE_WINDOW = 60
+LAUNCH_FREEZE_NOTE = "(frozen right after the game launch)"
+
 
 class DeviceError(RuntimeError):
     pass
@@ -40,6 +50,7 @@ class Device:
     def __init__(self, serial: str = ADB_SERIAL, dry_run: bool = False):
         self.serial = serial
         self.dry_run = dry_run
+        self.launched_at = None      # monotonic time of the last `am start` of the game
 
     def _adb(self, *args: str, timeout: float = 10.0) -> bytes:
         cmd = ["adb", "-s", self.serial, *args]
@@ -76,7 +87,13 @@ class Device:
             log.warning("screencap timed out; nudging the host display and retrying")
             nudge_host_display()
             time.sleep(2)
-            raw = self._adb("exec-out", "screencap")
+            try:
+                raw = self._adb("exec-out", "screencap")
+            except DeviceError as e2:
+                if str(e2).startswith("timeout:") and self.launched_at is not None and \
+                        time.monotonic() - self.launched_at < LAUNCH_FREEZE_WINDOW:
+                    raise DeviceError(f"{e2} {LAUNCH_FREEZE_NOTE}") from e2
+                raise
         return decode_raw(raw)
 
     def press(self, x: int, y: int) -> None:
@@ -206,14 +223,21 @@ class Device:
         log.info("restarting %s", PACKAGE)
         self._adb("shell", "am", "force-stop", PACKAGE)
         time.sleep(2)
-        self._adb("shell", "am", "start", "-n", f"{PACKAGE}/{ACTIVITY}")
+        self._start_activity()
 
     def launch_game(self) -> None:
         if self.dry_run:
             log.info("DRY RUN launch %s", PACKAGE)
             return
         log.info("launching %s", PACKAGE)
+        self._start_activity()
+
+    def _start_activity(self) -> None:
+        """`am start` the game, then leave it LAUNCH_SETTLE s to open its window
+        before anything takes a screencap."""
         self._adb("shell", "am", "start", "-n", f"{PACKAGE}/{ACTIVITY}")
+        self.launched_at = time.monotonic()
+        time.sleep(LAUNCH_SETTLE)
 
     @staticmethod
     def sleep(seconds: float) -> None:
